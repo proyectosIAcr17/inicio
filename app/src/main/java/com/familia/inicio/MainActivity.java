@@ -5,6 +5,10 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
+import android.net.wifi.WifiInfo;
+import android.net.wifi.WifiManager;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -31,6 +35,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -56,7 +62,7 @@ public class MainActivity extends Activity {
 
     private static final String PREFS = "inicio";
     private static final String KEY_FAVS = "favoritas";
-    private static final int MAX_FAVS = 6;
+    private static final int MAX_FAVS = 5;
     private static final int COLUMNAS = 4;
 
     /**
@@ -272,6 +278,11 @@ public class MainActivity extends Activity {
             if (primero == null) primero = b;
         }
 
+        View internet = boton("Internet", null);
+        ((TextView) internet.findViewWithTag("icono_texto")).setText("📶");
+        internet.setOnClickListener(v -> mostrarInternet());
+        rejilla.addView(internet);
+
         View mas = boton("Más apps", null);
         ((TextView) mas.findViewWithTag("icono_texto")).setText("+");
         mas.setOnClickListener(v -> mostrarTodas());
@@ -467,6 +478,121 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("Cerrar", null)
                 .show();
+    }
+
+    // ---------------------------------------------------------------- Internet
+
+    /** Ventana sencilla: dice si hay internet y deja reiniciar o cambiar el wifi. */
+    private void mostrarInternet() {
+        final AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle("Internet")
+                .setMessage("Comprobando la conexión…")
+                .setPositiveButton("Reiniciar wifi", (x, y) -> reiniciarWifi())
+                .setNeutralButton("Cambiar de wifi", (x, y) -> abrirAjustesWifi())
+                .setNegativeButton("Cerrar", null)
+                .create();
+        d.show();
+        comprobarInternet(estado -> {
+            if (d.isShowing()) d.setMessage(estado + "\n\n" + AYUDA_REINICIO);
+        });
+    }
+
+    private static final String AYUDA_REINICIO =
+            "Si sigue sin funcionar:\n"
+            + "1. Pulsa \"Reiniciar wifi\" y espera un minuto.\n"
+            + "2. Desenchufa el router, espera 30 segundos y vuelve a enchufarlo.\n"
+            + "3. Desenchufa el palito de la tele 10 segundos y vuelve a enchufarlo.";
+
+    interface Resultado { void listo(String estado); }
+
+    /** Mira si hay wifi y si de verdad llega internet (una petición mínima, solo al pulsar). */
+    private void comprobarInternet(Resultado r) {
+        new Thread(() -> {
+            String estado;
+            String red = nombreWifi();
+            if (!hayRed()) {
+                estado = "✗ No hay conexión wifi.";
+            } else if (llegaInternet()) {
+                estado = "✓ Internet funciona bien" + (red != null ? " (" + red + ")." : ".");
+            } else {
+                estado = "✗ Conectado al wifi" + (red != null ? " " + red : "") + ", pero no llega internet.";
+            }
+            final String fin = estado;
+            handler.post(() -> r.listo(fin));
+        }).start();
+    }
+
+    private boolean hayRed() {
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        NetworkInfo ni = cm != null ? cm.getActiveNetworkInfo() : null;
+        return ni != null && ni.isConnected();
+    }
+
+    private boolean llegaInternet() {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL("https://www.google.com/generate_204").openConnection();
+            c.setConnectTimeout(4000);
+            c.setReadTimeout(4000);
+            c.setUseCaches(false);
+            int code = c.getResponseCode();
+            c.disconnect();
+            return code == 204 || code == 200;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private String nombreWifi() {
+        try {
+            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+            WifiInfo wi = wm.getConnectionInfo();
+            String ssid = wi != null ? wi.getSSID() : null;
+            if (ssid == null || ssid.contains("unknown")) return null;
+            return ssid.replace("\"", "");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Apaga y enciende el wifi, espera a que vuelva y dice cómo ha ido. */
+    private void reiniciarWifi() {
+        final WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+        boolean ok;
+        try { ok = wm.setWifiEnabled(false); } catch (Exception e) { ok = false; }
+        if (!ok) {
+            aviso("No se ha podido reiniciar el wifi desde aquí. Te abro los ajustes del wifi.");
+            abrirAjustesWifi();
+            return;
+        }
+        aviso("Reiniciando el wifi… espera un momento");
+        handler.postDelayed(() -> {
+            try { wm.setWifiEnabled(true); } catch (Exception ignored) { }
+            esperarConexion(0);
+        }, 3000);
+    }
+
+    /** Comprueba cada 3 segundos (hasta 30) si ha vuelto internet. */
+    private void esperarConexion(int intento) {
+        handler.postDelayed(() -> comprobarInternet(estado -> {
+            boolean bien = estado.startsWith("✓");
+            if (bien || intento >= 9) {
+                new AlertDialog.Builder(this)
+                        .setTitle(bien ? "¡Listo!" : "Sigue sin funcionar")
+                        .setMessage(bien ? estado : estado + "\n\n" + AYUDA_REINICIO)
+                        .setPositiveButton("Vale", null)
+                        .show();
+            } else {
+                esperarConexion(intento + 1);
+            }
+        }), 3000);
+    }
+
+    private void abrirAjustesWifi() {
+        try { startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)); }
+        catch (ActivityNotFoundException e) {
+            try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
+            catch (ActivityNotFoundException e2) { aviso("No se pueden abrir los ajustes"); }
+        }
     }
 
     // ---------------------------------------------------------------- Utilidades
