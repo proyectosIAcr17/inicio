@@ -8,6 +8,8 @@ import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -21,6 +23,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -66,9 +69,24 @@ public class MainActivity extends Activity {
             "zapi",                            // Zapi (se busca por nombre)
     };
 
+    /**
+     * Fotos de fondo (se descargan al compilar desde Wikimedia Commons y van dentro de la app,
+     * así que no gastan internet en la tele). Nombre del recurso, lugar y crédito de la foto.
+     */
+    private static final String[][] FONDOS = {
+            {"fondo1", "Noruega · Fiordo de Geiranger", "Foto: Ximonic (Simo Räsänen), CC BY-SA 3.0"},
+            {"fondo2", "Islandia · Cascada de Skógafoss", "Foto: Martin Falbisoner, CC BY-SA 4.0"},
+            {"fondo3", "Canadá · Lago Moraine", "Foto: Gorgo, dominio público"},
+            {"fondo4", "Japón · Monte Fuji", "Foto: Ximonic (Simo Räsänen), CC BY-SA 4.0"},
+            {"fondo5", "Italia · Tre Cime di Lavaredo", "Foto: Wolfgang Moroder, CC BY-SA 3.0"},
+            {"fondo6", "Perú · Machu Picchu", "Foto: Martin St-Amant, CC BY-SA 3.0"},
+            {"fondo7", "España · Picos de Europa", "Foto: Mick Stephenson, CC BY-SA 3.0"},
+    };
+    private static final int CAMBIO_FONDO_MS = 60_000;
+
     private static final Locale ES = new Locale("es", "ES");
     private static final int FONDO = Color.rgb(18, 24, 32);
-    private static final int BOTON = Color.rgb(40, 52, 66);
+    private static final int BOTON = Color.argb(200, 30, 40, 52);
     private static final int BOTON_FOCO = Color.rgb(30, 120, 200);
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -76,6 +94,18 @@ public class MainActivity extends Activity {
     private TextView fecha;
     private GridLayout rejilla;
     private SharedPreferences prefs;
+    private ImageView fondoA, fondoB;
+    private TextView lugar;
+    private int fondoActual = -1;
+    private final List<String[]> fondosDisponibles = new ArrayList<>();
+
+    private final Runnable cambiarFondo = new Runnable() {
+        @Override
+        public void run() {
+            siguienteFondo();
+            handler.postDelayed(this, CAMBIO_FONDO_MS);
+        }
+    };
 
     private final Runnable tic = new Runnable() {
         @Override
@@ -92,13 +122,14 @@ public class MainActivity extends Activity {
 
         LinearLayout raiz = new LinearLayout(this);
         raiz.setOrientation(LinearLayout.VERTICAL);
-        raiz.setBackgroundColor(FONDO);
         raiz.setGravity(Gravity.CENTER_HORIZONTAL);
         raiz.setPadding(dp(48), dp(20), dp(48), dp(20));
         raiz.setClipChildren(false);
 
         reloj = texto(60, true);
         fecha = texto(24, false);
+        reloj.setShadowLayer(12, 0, 2, Color.BLACK);
+        fecha.setShadowLayer(8, 0, 1, Color.BLACK);
         fecha.setTextColor(Color.rgb(190, 200, 210));
         raiz.addView(reloj);
         raiz.addView(fecha);
@@ -113,10 +144,37 @@ public class MainActivity extends Activity {
 
         // Por si la tele usa letra grande: se puede bajar con el mando.
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(FONDO);
         scroll.setFillViewport(true);
         scroll.addView(raiz);
-        setContentView(scroll);
+
+        // Capas: foto de fondo (dos, para fundir una con otra), velo oscuro, contenido y lugar.
+        FrameLayout capas = new FrameLayout(this);
+        capas.setBackgroundColor(FONDO);
+        fondoA = imagenFondo();
+        fondoB = imagenFondo();
+        capas.addView(fondoA, lleno());
+        capas.addView(fondoB, lleno());
+        View velo = new View(this);
+        velo.setBackgroundColor(Color.argb(110, 0, 0, 0));
+        capas.addView(velo, lleno());
+        capas.addView(scroll, lleno());
+
+        lugar = new TextView(this);
+        lugar.setTextColor(Color.rgb(225, 230, 235));
+        lugar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        lugar.setShadowLayer(6, 0, 1, Color.BLACK);
+        lugar.setGravity(Gravity.END);
+        FrameLayout.LayoutParams lpLugar = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END);
+        lpLugar.setMargins(0, 0, dp(24), dp(14));
+        capas.addView(lugar, lpLugar);
+        setContentView(capas);
+
+        for (String[] f : FONDOS) {
+            if (getResources().getIdentifier(f[0], "drawable", getPackageName()) != 0) fondosDisponibles.add(f);
+        }
+        Collections.shuffle(fondosDisponibles);
     }
 
     @Override
@@ -124,12 +182,14 @@ public class MainActivity extends Activity {
         super.onResume();
         pintarBotones();
         handler.post(tic);
+        if (!fondosDisponibles.isEmpty()) handler.post(cambiarFondo);
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         handler.removeCallbacks(tic);
+        handler.removeCallbacks(cambiarFondo);
     }
 
     /** En una pantalla de inicio, "Atrás" no debe hacer nada. */
@@ -143,6 +203,55 @@ public class MainActivity extends Activity {
         reloj.setText(new SimpleDateFormat("HH:mm", ES).format(ahora));
         String f = new SimpleDateFormat("EEEE, d 'de' MMMM", ES).format(ahora);
         fecha.setText(f.substring(0, 1).toUpperCase(ES) + f.substring(1));
+    }
+
+    // ---------------------------------------------------------------- Fondos
+
+    private ImageView imagenFondo() {
+        ImageView iv = new ImageView(this);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        iv.setAlpha(0f);
+        return iv;
+    }
+
+    private FrameLayout.LayoutParams lleno() {
+        return new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+    }
+
+    /** Pone la siguiente foto fundiéndola sobre la anterior. */
+    private void siguienteFondo() {
+        if (fondosDisponibles.isEmpty()) return;
+        fondoActual = (fondoActual + 1) % fondosDisponibles.size();
+        String[] f = fondosDisponibles.get(fondoActual);
+        Bitmap bmp = cargar(f[0]);
+        if (bmp == null) return;
+
+        final ImageView entra = fondoA.getAlpha() > 0.5f ? fondoB : fondoA;
+        final ImageView sale = entra == fondoA ? fondoB : fondoA;
+        entra.setImageBitmap(bmp);
+        entra.animate().alpha(1f).setDuration(1500).start();
+        sale.animate().alpha(0f).setDuration(1500).withEndAction(() -> sale.setImageDrawable(null)).start();
+        lugar.setText(f[1] + "\n" + f[2]);
+    }
+
+    /** Carga la foto ajustada a la pantalla y con poca memoria (el stick tiene solo 1 GB). */
+    private Bitmap cargar(String nombre) {
+        int id = getResources().getIdentifier(nombre, "drawable", getPackageName());
+        if (id == 0) return null;
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeResource(getResources(), id, o);
+        int ancho = getResources().getDisplayMetrics().widthPixels;
+        int escala = 1;
+        while (o.outWidth / (escala * 2) >= ancho) escala *= 2;
+        o.inJustDecodeBounds = false;
+        o.inSampleSize = escala;
+        o.inPreferredConfig = Bitmap.Config.RGB_565;
+        try {
+            return BitmapFactory.decodeResource(getResources(), id, o);
+        } catch (OutOfMemoryError e) {
+            return null;
+        }
     }
 
     // ---------------------------------------------------------------- Botones
