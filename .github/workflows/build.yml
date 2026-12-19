@@ -16,6 +16,23 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # Fotos de fondo de Wikimedia Commons (van dentro de la app, no gastan internet en la tele)
+      - name: Descargar fotos
+        run: |
+          mkdir -p app/src/main/res/drawable-nodpi
+          cd app/src/main/res/drawable-nodpi
+          UA="InicioSencillo/1.0 (app familiar; GitHub Actions)"
+          B=https://upload.wikimedia.org/wikipedia/commons/thumb
+          bajar() { curl -fsSL -A "$UA" --retry 3 -o "$1.jpg" "$2" || echo "No se pudo bajar $1"; }
+          bajar fondo1 "$B/2/2b/Geirangerfjord_from_%C3%98rnesvingen%2C_2013_June.jpg/1280px-Geirangerfjord_from_%C3%98rnesvingen%2C_2013_June.jpg"
+          bajar fondo2 "$B/9/98/Sk%C3%B3gafoss_July_2014.JPG/1280px-Sk%C3%B3gafoss_July_2014.JPG"
+          bajar fondo3 "$B/c/c5/Moraine_Lake_17092005.jpg/1280px-Moraine_Lake_17092005.jpg"
+          bajar fondo4 "$B/a/a2/View_towards_Mount_Fuji_from_Arakurayama_Sengen_Park_in_Fujiyoshida%2C_Yamanashi%2C_Japan%2C_2024_May_-_2.jpg/1280px-View_towards_Mount_Fuji_from_Arakurayama_Sengen_Park_in_Fujiyoshida%2C_Yamanashi%2C_Japan%2C_2024_May_-_2.jpg"
+          bajar fondo5 "$B/4/4e/Drei_Zinnen_Tre_Cime_di_Lavaredo_Dolomites.jpg/1280px-Drei_Zinnen_Tre_Cime_di_Lavaredo_Dolomites.jpg"
+          bajar fondo6 "$B/9/9f/99_-_Machu_Picchu_-_Juin_2009.edit3.jpg/1280px-99_-_Machu_Picchu_-_Juin_2009.edit3.jpg"
+          bajar fondo7 "$B/2/22/SotresPanorama.jpg/1280px-SotresPanorama.jpg"
+          for f in *.jpg; do file "$f" | grep -q JPEG || { echo "Quito $f (no es una foto)"; rm -f "$f"; }; done
+          ls -la
       # El ordenador de GitHub ya trae Android instalado
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -25,7 +42,7 @@ jobs:
           gradle assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk inicio.apk
       # Publica el APK en un enlace fijo:
-      # https://github.com/USUARIO/REPOSITORIO/releases/latest/download/inicio.apk
+      # https://github.com/proyectosIAcr17/inicio/releases/latest/download/inicio.apk
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ github.run_number }}
