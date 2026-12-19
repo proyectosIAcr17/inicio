@@ -9,7 +9,8 @@ android {
     defaultConfig {
         applicationId 'com.familia.inicio'
         minSdk 24
-        targetSdk 34
+        // 28 (Android 9, como el Mi TV Stick) para poder apagar y encender el wifi desde la app
+        targetSdk 28
         versionCode 1
         versionName '1.0'
     }
